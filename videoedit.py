@@ -203,7 +203,7 @@ class VideoSession:
             pass
 
     # ------------------------------------------------------------- export
-    def export(self, segments, join, out_dir, name, frame=None):
+    def export(self, segments, join, out_dir, name, frame=None, gaps=None):
         """segments: [{id, start, end}]. Snaps each start to its keyframe again, cuts by stream
         copy, joins when asked, then verifies every output against its source."""
         if self.job and self.job.get("running"):
@@ -226,33 +226,41 @@ class VideoSession:
         if frame:
             frame = {"frame": frame["frame"], "cx": min(max(float(frame.get("cx", 0.5)), 0.0), 1.0), "cy": min(max(float(frame.get("cy", 0.5)), 0.0), 1.0),
                      "size": "upload" if frame.get("size") == "upload" else "full"}
-        self.job = {"running": True, "pct": 0.0, "msg": "starting", "outputs": [], "verify": [], "error": None, "started": time.time(), "frame": frame}
+        gaps = {"factor": int(gaps.get("factor", 8))} if isinstance(gaps, dict) and int(gaps.get("factor", 8)) in V.SPEEDS else None
+        pieces = V.gap_pieces(segs, gaps["factor"]) if (gaps and join and len(segs) > 1) else []
+        if not any(p["speed"] > 1.0 for p in pieces):
+            gaps, pieces = None, []
+        self.job = {"running": True, "pct": 0.0, "msg": "starting", "outputs": [], "verify": [], "error": None, "started": time.time(), "frame": frame, "gaps": gaps}
         self.cancel.clear()
         encoder_used = []
         def log(msg):
             # the reframe says which encoder it ended up with; keep that for the report
             if msg.startswith("reframe ") and " with " in msg:
                 encoder_used.append(msg.rsplit(" with ", 1)[1])
+            elif msg.startswith("encoding with "):
+                encoder_used.append(msg[len("encoding with "):].replace(" (GPU decode)", ""))
             elif msg.endswith("trying the next encoder") and encoder_used:
                 encoder_used.pop()
             self._log(msg)
         def run():
             try:
                 outs = V.export(ff, fp, segs, bool(join), out_dir, name,
-                                progress=lambda pct, msg: self._progress(pct, msg), log=log, frame=frame)
+                                progress=lambda pct, msg: self._progress(pct, msg), log=log, frame=frame, gaps=gaps)
                 reports = []
                 for i, o in enumerate(outs):
                     src = segs[0]["info"] if join else segs[i]["info"]
                     self._progress(99.0, f"verifying {os.path.basename(o)}")
                     expect = None
                     plan = V.reframe_plan(src, frame["frame"], frame["cx"], frame["cy"], frame["size"]) if frame else None
-                    if plan and plan["changes"]:
-                        enc = encoder_used[i] if i < len(encoder_used) else (encoder_used[-1] if encoder_used else "")
-                        expect = {"codec": "av1" if "AV1" in enc else "hevc", "size": plan["size"]}
+                    enc = encoder_used[i] if i < len(encoder_used) else (encoder_used[-1] if encoder_used else "")
+                    if (plan and plan["changes"]) or gaps:
+                        size = plan["size"] if plan else (src["video"]["width"], src["video"]["height"])
+                        expect = {"codec": "av1" if "AV1" in enc else "hevc", "size": size}
                     rep = V.verify(fp, src, o, expect)
                     reports.append({"output": o, "size": os.path.getsize(o), "duration": rep["output"]["duration"], "summary": rep["output"]["summary"],
                                     "rows": rep["rows"], "all_ok": rep["all_ok"],
-                                    "reframed": {"frame": frame["frame"], "size": list(plan["size"]), "encoder": enc} if expect else None})
+                                    "reframed": {"frame": frame["frame"] if plan and plan["changes"] else None, "size": list(expect["size"]), "encoder": enc,
+                                                 "speed": gaps["factor"] if gaps else None, "expected_duration": V.pieces_duration(pieces) if pieces else None} if expect else None})
                     self._log(f"verified {os.path.basename(o)}: {'everything matches the source' if rep['all_ok'] else 'differences found'}")
                 self.job.update(running=False, pct=100.0, msg="done", outputs=outs, verify=reports)
                 self._emit("video_done", self.job)

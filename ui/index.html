@@ -266,6 +266,7 @@
       <div class="v-exp-head">Export</div>
       <div class="v-summary" id="vSummary">No segments yet</div>
       <label class="v-row"><span>Join segments into one file</span><span class="switch" id="vJoin"></span></label>
+      <div class="v-row v-col hidden" id="vGapsRow"><span>Between the segments</span><div class="seg mini" id="vGaps"><button data-v="cut" class="on" title="Only the segments are kept">Cut out</button><button data-v="speed" title="Keep what lies between the segments, played fast, so the recording stays whole and the segments are the slow parts">Speed through</button></div><div class="seg mini hidden" id="vSpeed"><button data-v="4">4×</button><button data-v="8" class="on">8×</button><button data-v="16">16×</button><button data-v="32">32×</button></div><div class="v-frame-note" id="vGapsNote"></div></div>
       <div class="v-row v-col"><span>Frame</span><div class="seg mini" id="vFrame"><button data-v="source" class="on" title="The recording's own frame, copied losslessly">As recorded</button><button data-v="9:16" title="Vertical: YouTube Shorts, Instagram Reels, TikTok and Stories">9:16</button><button data-v="4:5" title="Portrait: Instagram feed">4:5</button><button data-v="1:1" title="Square: Instagram feed">1:1</button><button data-v="16:9" title="Landscape: YouTube and feeds">16:9</button></div><div class="v-frame-note" id="vFrameNote"></div></div>
       <div class="v-row v-col hidden" id="vSizeRow"><span>Size</span><div class="seg mini" id="vSize"><button data-v="full" class="on" title="Keep every pixel inside the frame">Full resolution</button><button data-v="upload" title="Scale to the largest size the platform keeps, so the upload is smaller and the platform does not scale it itself">Upload size</button></div></div>
       <div class="v-row v-col"><span>Save to</span><div class="seg mini" id="vWhere"><button data-v="beside" class="on">Next to the recording</button><button data-v="folder">Folder…</button></div><div class="v-folder" id="vFolder"></div></div>
@@ -274,7 +275,7 @@
       <div class="v-progress hidden" id="vProgress"><div class="bar"><div class="fill" id="vFill"></div></div><div class="v-pmsg" id="vPmsg"></div></div>
       <div class="v-results" id="vResults"></div>
       <div class="v-keep" id="vKeepLossless"><b>Lossless.</b> Cuts land on keyframes and the frames are copied as recorded: codec, 10-bit, BT.2020, PQ or HLG, mastering display and content light metadata, Dolby Vision and the audio all stay exactly as they were. Every export is read back and checked against its source.</div>
-      <div class="v-keep hidden" id="vKeepFrame"><b>Reframed.</b> A crop changes every frame, so this export is cut losslessly first and then encoded once more on the GPU at near-lossless quality. 10-bit, BT.2020, PQ or HLG, the mastering display and content light metadata and the audio are carried across unchanged, and the result is read back and checked.</div>
+      <div class="v-keep hidden" id="vKeepFrame"><b>Encoded again.</b> A crop or a speed change alters every frame, so this export is encoded once on the GPU at near-lossless quality. 10-bit, BT.2020, PQ or HLG and the mastering display and content light metadata are carried across unchanged, and the result is read back and checked.</div>
       <span class="chip v-ff hidden" id="vFfmpeg"></span>
     </aside>
   </div>

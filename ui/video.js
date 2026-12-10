@@ -34,7 +34,7 @@ window.VideoUI = (() => {
     open: false, videos: new Map(), order: [], cur: null, inT: 0, outT: 0, segs: [], sel: -1,
     join: false, where: "beside", folder: "", keys: [], proxy: false, previewEnd: null,
     stripFor: null, job: null, raf: 0, ff: null, hist: [],
-    frame: "source", fsize: "full", cx: 0.5, cy: 0.5,
+    frame: "source", fsize: "full", cx: 0.5, cy: 0.5, gaps: "cut", speed: 8,
   };
   let P, api;
 
@@ -356,6 +356,11 @@ window.VideoUI = (() => {
     if (!V.segs.length) { box.appendChild(el("span", "empty", V.cur ? "Mark in and out above, then Add segment. Segments are exported in the order shown here." : "")); updateExportBtn(); return; }
     V.segs.forEach((s, i) => {
       const v = V.videos.get(s.id); const f = v?.info?.video?.fps || 0;
+      const prev = V.segs[i - 1];
+      if (speedOn() && prev && prev.id === s.id && s.start > prev.end + 0.05) {
+        const g = s.start - prev.end;
+        box.appendChild(el("span", "v-gap", `<b>${V.speed}×</b> ${secs(g)} → ${secs(g / V.speed)}`));
+      }
       const d = el("div", "v-seg" + (i === V.sel ? " on" : ""));
       d.title = `${s.name}\n${tc(s.start, f)} to ${tc(s.end, f)}\nClick to play this segment.`;
       d.innerHTML = `<span class="n">${i + 1}</span><span class="nm">${esc(s.name)}</span><span class="rg">${tc(s.start, f)} → ${tc(s.end, f)} · ${secs(s.end - s.start)}</span>
@@ -441,8 +446,6 @@ window.VideoUI = (() => {
     const p = framePlan(), on = !!p && p.changes;
     $("#vSizeRow").classList.toggle("hidden", V.frame === "source");
     $("#vFrameNote").textContent = frameNote();
-    $("#vKeepLossless").classList.toggle("hidden", on);
-    $("#vKeepFrame").classList.toggle("hidden", !on);
     layoutCrop(); updateExportBtn();
   }
   function bindCrop() {
@@ -466,16 +469,37 @@ window.VideoUI = (() => {
   }
 
   // ------------------------------------------------------------- export
+  function gapList() {
+    const out = [];
+    V.segs.forEach((s, i) => { const p = V.segs[i - 1]; if (p && p.id === s.id && s.start > p.end + 0.05) out.push(s.start - p.end); });
+    return out;
+  }
+  function speedOn() { return V.join && V.segs.length > 1 && V.gaps === "speed" && gapList().length > 0; }
+  function renderGaps() {
+    const n = V.segs.length, gaps = gapList(), show = V.join && n > 1 && gaps.length > 0;
+    $("#vGapsRow").classList.toggle("hidden", !show);
+    $("#vSpeed").classList.toggle("hidden", V.gaps !== "speed");
+    [...$("#vGaps").children].forEach((b) => b.classList.toggle("on", b.dataset.v === V.gaps));
+    [...$("#vSpeed").children].forEach((b) => b.classList.toggle("on", Number(b.dataset.v) === V.speed));
+    const total = gaps.reduce((a, b) => a + b, 0);
+    $("#vGapsNote").textContent = !show ? "" : V.gaps === "speed"
+      ? `The ${n} segments play at normal speed and the ${gaps.length === 1 ? "part" : gaps.length + " parts"} between them at ${V.speed}×, so ${hms(total)} of recording passes in ${hms(total / V.speed)}. The picture is encoded on the GPU with the HDR kept, and the sound is muted through the fast parts.`
+      : `Only the segments are kept; ${hms(total)} between them is left out. Choose Speed through to keep it at a run.`;
+  }
   function updateExportBtn() {
     const running = V.job?.running, n = V.segs.length, join = V.join && n > 1;
+    renderGaps();
     $("#vExport").disabled = running || !n || !(V.ff?.found ?? true);
     $("#vExport").textContent = running ? "Exporting…" : !n ? "Export" : join ? "Export 1 joined file" : `Export ${n} file${n === 1 ? "" : "s"}`;
     $("#vNameRow").classList.toggle("hidden", !join);
     const total = V.segs.reduce((a, s) => a + s.end - s.start, 0);
     const srcs = new Set(V.segs.map((s) => s.id)).size;
-    const p = framePlan();
+    const p = framePlan(), fast = speedOn() ? gapList().reduce((a, b) => a + b, 0) : 0;
+    const encoded = (p?.changes) || fast > 0;
+    $("#vKeepLossless").classList.toggle("hidden", encoded);
+    $("#vKeepFrame").classList.toggle("hidden", !encoded);
     $("#vSummary").innerHTML = !n ? "No segments yet. Each segment you add becomes a file here, or part of one joined file."
-      : `<b>${n} segment${n > 1 ? "s" : ""}</b> from ${srcs} recording${srcs > 1 ? "s" : ""}, <b>${hms(total)}</b> in total, ${join ? "joined into <b>one file</b>" : n > 1 ? "as <b>separate files</b>" : "as <b>one file</b>"}${p?.changes ? `, framed <b>${V.frame}</b> at ${p.ow}×${p.oh}` : ""}.`;
+      : `<b>${n} segment${n > 1 ? "s" : ""}</b> from ${srcs} recording${srcs > 1 ? "s" : ""}, <b>${hms(total)}</b> in total, ${join ? "joined into <b>one file</b>" : n > 1 ? "as <b>separate files</b>" : "as <b>one file</b>"}${fast ? `, with <b>${hms(fast)}</b> between them at <b>${V.speed}×</b> (${hms(total + fast / V.speed)} in all)` : ""}${p?.changes ? `, framed <b>${V.frame}</b> at ${p.ow}×${p.oh}` : ""}.`;
   }
   async function doExport() {
     if (!V.segs.length) return;
@@ -483,7 +507,8 @@ window.VideoUI = (() => {
     $("#vResults").innerHTML = "";
     showProgress(0, "starting");
     const frame = V.frame === "source" ? null : { frame: V.frame, cx: V.cx, cy: V.cy, size: V.fsize };
-    const r = await api.video_export(segs, V.join && V.segs.length > 1, V.where === "folder" ? V.folder : "", $("#vName").value.trim(), frame);
+    const gaps = speedOn() ? { factor: V.speed } : null;
+    const r = await api.video_export(segs, V.join && V.segs.length > 1, V.where === "folder" ? V.folder : "", $("#vName").value.trim(), frame, gaps);
     if (r.error) { hideProgress(); toast(`Export: ${r.error}`, "err"); return; }
     V.job = r; updateExportBtn();
   }
@@ -496,7 +521,8 @@ window.VideoUI = (() => {
       const d = el("div", "v-result");
       const rows = (rep.rows || []).map((r) => `<tr><td>${esc(r.label)}</td><td class="${r.ok ? "" : "diff"}">${esc(r.ok ? (r.source && r.source !== r.output ? `${r.output} · from ${r.source}` : r.output) : `${r.output} (source: ${r.source})`)}</td></tr>`).join("");
       const rf = rep.reframed;
-      const head = rf ? (rep.all_ok ? `✓ ${rf.frame} · ${rf.size[0]}×${rf.size[1]} · HDR kept · ${rf.encoder}` : "⚠ Not what was asked for") : (rep.all_ok ? "✓ Matches the source" : "⚠ Differs from the source");
+      const what = rf ? [rf.speed ? `gaps at ${rf.speed}×` : null, rf.frame ? `${rf.frame} · ${rf.size[0]}×${rf.size[1]}` : null].filter(Boolean).join(" · ") : "";
+      const head = rf ? (rep.all_ok ? `✓ ${what} · HDR kept · ${rf.encoder}` : "⚠ Not what was asked for") : (rep.all_ok ? "✓ Matches the source" : "⚠ Differs from the source");
       d.innerHTML = `<div class="nm">${esc(rep.output.split(/[\\/]/).pop())}</div>
         <div class="${rep.all_ok ? "ok" : "bad"}">${esc(head)} · ${hms(rep.duration)} · ${fmtSize(rep.size)}</div>
         <details${rep.all_ok ? "" : " open"}><summary>${esc(rep.summary)}</summary><table>${rows}</table></details>
@@ -576,7 +602,9 @@ window.VideoUI = (() => {
     $("#vPreview").addEventListener("click", previewSelection);
     $("#vAddSeg").addEventListener("click", addSegment);
     $("#vExport").addEventListener("click", doExport);
-    $("#vJoin").addEventListener("click", () => { V.join = !V.join; $("#vJoin").classList.toggle("on", V.join); updateExportBtn(); });
+    $("#vJoin").addEventListener("click", () => { V.join = !V.join; $("#vJoin").classList.toggle("on", V.join); renderSegs(); });
+    $("#vGaps").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; V.gaps = b.dataset.v; renderSegs(); });
+    $("#vSpeed").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; V.speed = Number(b.dataset.v); renderSegs(); });
     $("#vWhere").addEventListener("click", async (e) => {
       const b = e.target.closest("button"); if (!b) return;
       if (b.dataset.v === "folder") { const f = await api.video_pick_folder(); if (!f) return; V.folder = f; }

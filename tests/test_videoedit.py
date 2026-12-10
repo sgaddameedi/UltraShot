@@ -192,3 +192,21 @@ def test_export_reframes_when_asked(session, clip, tmp_path):
     # an unknown frame is ignored rather than failing the export
     job = s.export([{"id": vid, "start": 1.0, "end": 2.0}], False, out, "", {"frame": "3:2"})
     assert job["frame"] is None and wait(lambda: not s.job["running"], 180) and s.job["verify"][0]["reframed"] is None
+
+
+def test_export_speeds_through_gaps_when_asked(session, clip, tmp_path):
+    s, app = session
+    vid = s.add_paths([clip])[0]
+    assert wait(lambda: s.videos[vid]["status"] == "ready")
+    out = str(tmp_path / "gaps")
+    job = s.export([{"id": vid, "start": 0.0, "end": 1.0}, {"id": vid, "start": 4.0, "end": 5.0}], True, out, "run", None, {"factor": 8})
+    assert job["gaps"] == {"factor": 8}
+    assert wait(lambda: not s.job["running"], 300) and s.job["error"] is None, s.job["error"]
+    assert [os.path.basename(o) for o in s.job["outputs"]] == ["run.mp4"]
+    rep = s.job["verify"][0]
+    assert rep["all_ok"], [r for r in rep["rows"] if not r["ok"]]
+    assert rep["reframed"]["speed"] == 8 and rep["reframed"]["frame"] is None and rep["reframed"]["encoder"]
+    assert abs(rep["reframed"]["expected_duration"] - 2.375) < 1e-6 and abs(rep["duration"] - 2.375) < 0.15
+    # without join, or with an unknown speed, the gaps are simply cut out as before
+    job = s.export([{"id": vid, "start": 0.0, "end": 1.0}, {"id": vid, "start": 4.0, "end": 5.0}], False, out, "", None, {"factor": 3})
+    assert job["gaps"] is None and wait(lambda: not s.job["running"], 180) and len(s.job["outputs"]) == 2

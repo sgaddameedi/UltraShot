@@ -460,14 +460,25 @@ def probe_duration(path):
         return 0.0
 
 
-def export(ffmpeg, ffprobe, segments, join, out_dir, name, progress=lambda pct, msg: None, log=print, frame=None):
+def export(ffmpeg, ffprobe, segments, join, out_dir, name, progress=lambda pct, msg: None, log=print, frame=None, gaps=None):
     """segments: [{"info": probe, "start": s, "end": e}] with keyframe-snapped starts.
     join=False writes one file per segment; join=True writes a single file. Returns output paths.
     frame: None for the recording's own frame, else {"frame": "9:16", "cx", "cy", "size"}; the
-    lossless cut is made first and the reframe encodes only that cut, never the whole recording."""
+    lossless cut is made first and the reframe encodes only that cut, never the whole recording.
+    gaps: {"factor": 8} to keep the material between joined segments at that speed instead of
+    cutting it out, which encodes the whole result once."""
     if not segments:
         raise RuntimeError("nothing to export")
     os.makedirs(out_dir, exist_ok=True)
+    if join and gaps and len(segments) > 1:
+        pieces = gap_pieces(segments, gaps.get("factor", 8))
+        if any(p["speed"] > 1.0 for p in pieces):
+            first = segments[0]["info"]
+            stem = name or os.path.splitext(first["name"])[0] + "-joined"
+            suffix = (f"-{frame['frame'].replace(':', 'x')}" if frame and frame.get("frame") in FRAMES else "")
+            dst = unique_path(os.path.join(out_dir, f"{stem}{suffix}.mp4"))
+            render_pieces(ffmpeg, pieces, dst, frame=frame, progress=lambda pct: progress(pct, "encoding"), log=log)
+            return [dst]
     if frame and frame.get("frame") in FRAMES:
         plans = [reframe_plan(seg["info"], frame["frame"], frame.get("cx", 0.5), frame.get("cy", 0.5), frame.get("size", "full")) for seg in segments]
         if any(p["changes"] for p in plans):
@@ -624,6 +635,93 @@ def reframe(ffmpeg, info, src, dst, frame, cx=0.5, cy=0.5, size="full", progress
             except OSError:
                 pass
     raise RuntimeError(f"could not encode the reframed video: {last}")
+
+
+# ----------------------------------------------------------------------------- speeding through the gaps
+
+SPEEDS = (4, 8, 16, 32)
+
+
+def gap_pieces(segments, factor):
+    """The segments at normal speed, with the material between consecutive segments of the same
+    recording slotted in between them at `factor` times speed. Segments from different
+    recordings, or ones that touch or overlap, get no piece between them."""
+    pieces = []
+    for i, seg in enumerate(segments):
+        pieces.append({"info": seg["info"], "start": seg["start"], "end": seg["end"], "speed": 1.0})
+        nxt = segments[i + 1] if i + 1 < len(segments) else None
+        if nxt and nxt["info"]["path"] == seg["info"]["path"] and nxt["start"] > seg["end"] + 0.05:
+            pieces.append({"info": seg["info"], "start": seg["end"], "end": nxt["start"], "speed": float(factor)})
+    return pieces
+
+
+def pieces_duration(pieces):
+    return sum((p["end"] - p["start"]) / p["speed"] for p in pieces)
+
+
+def render_pieces(ffmpeg, pieces, dst, frame=None, progress=lambda pct: None, log=print):
+    """Decode the pieces, run the fast ones at their speed, join them, optionally crop and scale
+    to a frame, and encode once at near-lossless quality with the HDR tags and metadata carried
+    across. The sound keeps its speed in the normal pieces and is muted through the fast ones.
+    Returns (encoder name, codec, plan or None)."""
+    info = pieces[0]["info"]
+    fps = info["video"]["fps"] or 60.0
+    depth = info["video"]["bit_depth"]
+    audio = bool(info["audio"])
+    plan = reframe_plan(info, frame["frame"], frame.get("cx", 0.5), frame.get("cy", 0.5), frame.get("size", "full")) if frame and frame.get("frame") in FRAMES else None
+    tags = []
+    for opt, key in (("-color_primaries", "primaries"), ("-color_trc", "transfer"), ("-colorspace", "matrix")):
+        if info["hdr"].get(key):
+            tags += [opt, info["hdr"][key]]
+    if info["hdr"].get("range"):
+        tags += ["-color_range", info["hdr"]["range"]]
+    post = [f"fps={fps:g}"]
+    if plan and plan["changes"]:
+        w, h, x, y = plan["crop"]; ow, oh = plan["size"]
+        if plan["crop"] != (info["video"]["width"], info["video"]["height"], 0, 0):
+            post.append(f"crop={w}:{h}:{x}:{y}")
+        if plan["scale"]:
+            post.append(f"scale={ow}:{oh}:flags=lanczos+accurate_rnd+full_chroma_int")
+    fast = [p for p in pieces if p["speed"] > 1.0]
+    log(f"render {len(pieces)} pieces of {info['name']}: {len(pieces) - len(fast)} at normal speed, {len(fast)} at "
+        + ", ".join(sorted({f'{p['speed']:g}×' for p in fast})) + f"; {pieces_duration(pieces):.1f} s in all")
+    last = None
+    for name, codec, enc in _encoder_choices(ffmpeg, info):
+        for hw in (True, False):
+            pix = "p010le" if (depth > 8 and "nvenc" in enc[1]) else ("yuv420p10le" if depth > 8 else "yuv420p")
+            inputs, vchain, achain, vl, al = [], [], [], "", ""
+            for k, p in enumerate(pieces):
+                off = p["info"].get("start", 0.0)
+                if hw:
+                    inputs += ["-hwaccel", "cuda"]
+                inputs += ["-ss", f"{p['start'] + off:.3f}", "-t", f"{p['end'] - p['start']:.3f}", "-i", p["info"]["path"]]
+                sp = p["speed"]
+                vchain.append(f"[{k}:v]setpts=(PTS-STARTPTS)/{sp:g}[v{k}]")
+                vl += f"[v{k}]"
+                if audio:
+                    achain.append(f"[{k}:a]asetpts=PTS-STARTPTS" + (f",atempo={min(sp, 100):g},volume=0" if sp > 1.0 else "") + f"[a{k}]")
+                    al += f"[a{k}]"
+            # the video and the audio go through two separate filter graphs: with the audio in the
+            # same graph as the video, the frames' HDR metadata does not reach the encoder
+            vchain.append(f"{vl}concat=n={len(pieces)}:v=1:a=0[vc]")
+            vchain.append("[vc]" + ",".join(post + [f"format={pix}"]) + "[vo]")
+            graphs = ["-filter_complex", ";".join(vchain)]
+            if audio:
+                achain.append(f"{al}concat=n={len(pieces)}:v=0:a=1[ac]")
+                graphs += ["-filter_complex", ";".join(achain)]
+            cmd = [ffmpeg, "-y", "-v", "error"] + inputs + graphs + ["-map", "[vo]"] + (["-map", "[ac]"] if audio else []) +                   enc + tags + (["-c:a", "aac", "-b:a", "320k"] if audio else []) + ["-map_metadata", "0", "-movflags", "+faststart", dst]
+            log(f"encoding with {name}" + (" (GPU decode)" if hw else ""))
+            try:
+                _progress_run(cmd, pieces_duration(pieces), progress, log)
+                return name, codec, plan
+            except RuntimeError as e:
+                last = e
+                log(f"{name}{' with GPU decode' if hw else ''} failed ({e}); trying the next way")
+                try:
+                    os.remove(dst)
+                except OSError:
+                    pass
+    raise RuntimeError(f"could not encode the video: {last}")
 
 
 # ----------------------------------------------------------------------------- verification

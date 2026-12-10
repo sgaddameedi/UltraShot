@@ -115,6 +115,26 @@ YouTube keeps HDR on Shorts and on ordinary uploads when the file is tagged as a
 accepts HDR from its phone apps and is less predictable with files uploaded from a computer,
 where some viewers see the same file in SDR; that is a limit of the platform, not of the file.
 
+## Speeding through the parts between segments
+
+A highlight reel often wants the whole recording kept, with the moments that matter at normal
+speed and everything between them hurried past. With *Join segments into one file* on and more
+than one segment from the same recording, the export panel offers *Between the segments*: *Cut
+out* keeps only the segments, as before, and *Speed through* keeps what lies between consecutive
+segments and plays it at 4, 8, 16 or 32 times speed, so the segments become the slow parts of a
+continuous run. Mark one to ten seconds, thirty to forty and so on, choose Speed through at 8×,
+and the twenty seconds between them pass in two and a half. A chip between the segments shows
+each gap, its length and how long it will take; segments that touch, and segments from different
+recordings, have nothing between them. The note under the control says how long the whole run
+will be.
+
+This export is encoded, like a reframed one, because a speed change drops frames: the pieces are
+decoded, the fast ones run at their speed, everything is joined and, if a frame is chosen, cropped
+and scaled, and the result is encoded once on the GPU at near-lossless quality with the colour
+tags, mastering display and content light metadata carried across, then read back and checked.
+The sound keeps its speed through the segments and is muted through the fast parts, where it
+would only be noise. The report names the speed, the encoder and the size.
+
 ## FFmpeg
 
 The editor is built on FFmpeg, which does the probing, the frame grabs, the stream copies and the

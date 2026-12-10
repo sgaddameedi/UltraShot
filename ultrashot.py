@@ -1340,9 +1340,9 @@ class Api:
         except Exception as e:
             return {"error": str(e)}
 
-    def video_export(self, segments, join=False, out_dir="", name="", frame=None):
+    def video_export(self, segments, join=False, out_dir="", name="", frame=None, gaps=None):
         try:
-            return self._app.video.export(segments or [], bool(join), out_dir or "", name or "", frame)
+            return self._app.video.export(segments or [], bool(join), out_dir or "", name or "", frame, gaps)
         except Exception as e:
             return {"error": str(e)}
 

@@ -175,3 +175,30 @@ def test_cut_is_frame_exact_when_the_stream_starts_late(clip, tmp_path):
     assert first is not None and -0.001 <= first <= 0.03, first
     assert abs(V.video_length(out) - 2.0) < 0.05
     assert raw_frame(out, 0.0) == raw_frame(clip, 2.0) and raw_frame(out, 1.5) == raw_frame(clip, 3.5)
+
+
+def test_speed_through_the_gaps(clip, tmp_path):
+    """Two segments joined with the part between them at 4x: the segments keep their length, the
+    gap runs four times faster, the HDR tags and metadata survive the encode, and nothing sits
+    between segments that touch or come from different recordings."""
+    info = V.probe(FF[1], clip)
+    segs = [{"info": info, "start": 0.0, "end": 1.0}, {"info": info, "start": 4.0, "end": 5.0}]
+    pieces = V.gap_pieces(segs, 4)
+    assert [(p["start"], p["end"], p["speed"]) for p in pieces] == [(0.0, 1.0, 1.0), (1.0, 4.0, 4.0), (4.0, 5.0, 1.0)]
+    assert abs(V.pieces_duration(pieces) - 2.75) < 1e-6
+    assert len(V.gap_pieces([{"info": info, "start": 0.0, "end": 1.0}, {"info": info, "start": 1.0, "end": 2.0}], 4)) == 2
+    other = dict(info, path=info["path"] + ".other")
+    assert len(V.gap_pieces([{"info": info, "start": 0.0, "end": 1.0}, {"info": other, "start": 4.0, "end": 5.0}], 4)) == 2
+    outs = V.export(FF[0], FF[1], segs, True, str(tmp_path), "run", gaps={"factor": 4})
+    assert [os.path.basename(o) for o in outs] == ["run.mp4"]
+    rep = V.verify(FF[1], info, outs[0], {"codec": "hevc", "size": (640, 360)})
+    assert rep["all_ok"], [r for r in rep["rows"] if not r["ok"]]
+    out = rep["output"]
+    assert abs(out["duration"] - 2.75) < 0.15 and abs(out["video"]["fps"] - 30.0) < 0.01
+    assert out["hdr"]["kind"] == "PQ" and out["hdr"]["max_cll"] == 1000 and out["hdr"]["mastering"]
+    assert len(out["audio"]) == 1
+    # the gap at 4x together with a 9:16 frame is one encode
+    outs = V.export(FF[0], FF[1], segs, True, str(tmp_path / "framed"), "run", gaps={"factor": 4}, frame={"frame": "9:16", "cx": 0.5, "cy": 0.5, "size": "full"})
+    assert outs[0].endswith("run-9x16.mp4")
+    out = V.probe(FF[1], outs[0])
+    assert (out["video"]["width"], out["video"]["height"]) == (202, 360) and abs(out["duration"] - 2.75) < 0.15
