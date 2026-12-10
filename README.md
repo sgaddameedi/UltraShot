@@ -37,7 +37,7 @@ checked against its source so the codec, the 10-bit samples, the colour tags and
 are known to have survived. A frame choice reframes an export for Shorts, Reels and feed posts, 9:16,
 4:5, 1:1 or 16:9, with the window dragged on the player, and joined segments can keep what lies
 between them at 4 to 32 times speed, so the segments are the slow parts of a continuous run; those
-exports are encoded once on the GPU at near-lossless quality with the HDR carried across, and the
+exports are encoded on the GPU at near-lossless quality with the HDR carried across, and the
 editor says so.
 
 ## Why HDR screenshots are so hard to share

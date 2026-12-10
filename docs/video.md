@@ -128,10 +128,15 @@ each gap, its length and how long it will take; segments that touch, and segment
 recordings, have nothing between them. The note under the control says how long the whole run
 will be.
 
-This export is encoded, like a reframed one, because a speed change drops frames: the pieces are
-decoded, the fast ones run at their speed, everything is joined and, if a frame is chosen, cropped
-and scaled, and the result is encoded once on the GPU at near-lossless quality with the colour
-tags, mastering display and content light metadata carried across, then read back and checked.
+This export is encoded, like a reframed one, because a speed change drops frames. Each piece is
+decoded in turn, a fast one run at its speed with the frames it does not keep dropped on the GPU
+before they are copied back, cropped and scaled if a frame is chosen, and encoded on the GPU at
+near-lossless quality with the colour tags, mastering display and content light metadata carried
+across; the encoded pieces are then joined with a stream copy, so the join adds no second
+generation, and the result is read back and checked. The progress bar walks through the pieces,
+and the log names each one. An hour-long recording with dozens of segments takes a while, since
+every frame between the first in point and the last out point has to be decoded, but the bar
+keeps moving.
 The sound keeps its speed through the segments and is muted through the fast parts, where it
 would only be noise. The report names the speed, the encoder and the size.
 

@@ -466,7 +466,7 @@ def export(ffmpeg, ffprobe, segments, join, out_dir, name, progress=lambda pct, 
     frame: None for the recording's own frame, else {"frame": "9:16", "cx", "cy", "size"}; the
     lossless cut is made first and the reframe encodes only that cut, never the whole recording.
     gaps: {"factor": 8} to keep the material between joined segments at that speed instead of
-    cutting it out, which encodes the whole result once."""
+    cutting it out, which encodes the whole result piece by piece."""
     if not segments:
         raise RuntimeError("nothing to export")
     os.makedirs(out_dir, exist_ok=True)
@@ -660,9 +660,11 @@ def pieces_duration(pieces):
 
 
 def render_pieces(ffmpeg, pieces, dst, frame=None, progress=lambda pct: None, log=print):
-    """Decode the pieces, run the fast ones at their speed, join them, optionally crop and scale
-    to a frame, and encode once at near-lossless quality with the HDR tags and metadata carried
-    across. The sound keeps its speed in the normal pieces and is muted through the fast ones.
+    """Encode the pieces one after another, the fast ones at their speed, optionally cropped and
+    scaled to a frame, at near-lossless quality with the HDR tags and metadata carried across,
+    then join the encoded pieces with a stream copy. The sound keeps its speed in the normal pieces
+    and is muted through the fast ones. One piece at a time, because one FFmpeg run with every
+    piece as its own input opens a decoder per piece and stalls once there are dozens of them.
     Returns (encoder name, codec, plan or None)."""
     info = pieces[0]["info"]
     fps = info["video"]["fps"] or 60.0
@@ -683,45 +685,75 @@ def render_pieces(ffmpeg, pieces, dst, frame=None, progress=lambda pct: None, lo
         if plan["scale"]:
             post.append(f"scale={ow}:{oh}:flags=lanczos+accurate_rnd+full_chroma_int")
     fast = [p for p in pieces if p["speed"] > 1.0]
+    total = pieces_duration(pieces)
     log(f"render {len(pieces)} pieces of {info['name']}: {len(pieces) - len(fast)} at normal speed, {len(fast)} at "
-        + ", ".join(sorted({f'{p['speed']:g}×' for p in fast})) + f"; {pieces_duration(pieces):.1f} s in all")
-    last = None
-    for name, codec, enc in _encoder_choices(ffmpeg, info):
-        for hw in (True, False):
-            pix = "p010le" if (depth > 8 and "nvenc" in enc[1]) else ("yuv420p10le" if depth > 8 else "yuv420p")
-            inputs, vchain, achain, vl, al = [], [], [], "", ""
-            for k, p in enumerate(pieces):
-                off = p["info"].get("start", 0.0)
-                if hw:
-                    inputs += ["-hwaccel", "cuda"]
-                inputs += ["-ss", f"{p['start'] + off:.3f}", "-t", f"{p['end'] - p['start']:.3f}", "-i", p["info"]["path"]]
-                sp = p["speed"]
-                vchain.append(f"[{k}:v]setpts=(PTS-STARTPTS)/{sp:g}[v{k}]")
-                vl += f"[v{k}]"
+        + ", ".join(sorted({f'{p['speed']:g}×' for p in fast})) + f"; {total:.1f} s in all")
+    # the ways to encode, best first; settled on the first piece and kept for the rest so every
+    # piece shares one codec and the join is a plain copy. If the GPU decode gives up on a later
+    # piece, that piece alone is decoded in software with the same encoder.
+    ways = [(name, codec, enc, hw) for name, codec, enc in _encoder_choices(ffmpeg, info) for hw in (True, False)]
+    chosen = None
+    tmpdir = tempfile.mkdtemp(prefix="ultrashot-speed-", dir=os.path.dirname(dst) or None)
+    try:
+        parts, done = [], 0.0
+        for k, p in enumerate(pieces):
+            part = os.path.join(tmpdir, f"piece{k:03d}.mov")   # QuickTime keeps exact frame times; Matroska rounds them to milliseconds
+            length = (p["end"] - p["start"]) / p["speed"]
+            sp = p["speed"]
+            off = p["info"].get("start", 0.0)
+            def prog(pct, done=done, length=length):
+                progress(min(96.0, (done + length * pct / 100.0) / total * 96.0) if total > 0 else 0.0)
+            tries = ways if chosen is None else [chosen] + ([(chosen[0], chosen[1], chosen[2], False)] if chosen[3] else [])
+            last = None
+            for name, codec, enc, hw in tries:
+                pix = "p010le" if (depth > 8 and "nvenc" in enc[1]) else ("yuv420p10le" if depth > 8 else "yuv420p")
+                # with GPU decode the frames stay on the GPU until the rate filter has dropped the
+                # ones a fast piece does not keep, so only the kept frames are copied back; the
+                # result is the same to the byte and a 16x piece takes half the time
+                cmd = [ffmpeg, "-y", "-v", "error"] + (["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] if hw else []) + \
+                      ["-ss", f"{p['start'] + off:.3f}", "-t", f"{p['end'] - p['start']:.3f}", "-i", p["info"]["path"]]
+                chain = [f"setpts=(PTS-STARTPTS)/{sp:g}", post[0]] + (["hwdownload"] if hw else []) + post[1:] + [f"format={pix}"]
+                # the video and the audio go through two separate filter graphs: with the audio in the
+                # same graph as the video, the frames' HDR metadata does not reach the encoder
+                cmd += ["-filter_complex", "[0:v]" + ",".join(chain) + "[vo]"]
                 if audio:
-                    achain.append(f"[{k}:a]asetpts=PTS-STARTPTS" + (f",atempo={min(sp, 100):g},volume=0" if sp > 1.0 else "") + f"[a{k}]")
-                    al += f"[a{k}]"
-            # the video and the audio go through two separate filter graphs: with the audio in the
-            # same graph as the video, the frames' HDR metadata does not reach the encoder
-            vchain.append(f"{vl}concat=n={len(pieces)}:v=1:a=0[vc]")
-            vchain.append("[vc]" + ",".join(post + [f"format={pix}"]) + "[vo]")
-            graphs = ["-filter_complex", ";".join(vchain)]
-            if audio:
-                achain.append(f"{al}concat=n={len(pieces)}:v=0:a=1[ac]")
-                graphs += ["-filter_complex", ";".join(achain)]
-            cmd = [ffmpeg, "-y", "-v", "error"] + inputs + graphs + ["-map", "[vo]"] + (["-map", "[ac]"] if audio else []) +                   enc + tags + (["-c:a", "aac", "-b:a", "320k"] if audio else []) + ["-map_metadata", "0", "-movflags", "+faststart", dst]
-            log(f"encoding with {name}" + (" (GPU decode)" if hw else ""))
-            try:
-                _progress_run(cmd, pieces_duration(pieces), progress, log)
-                return name, codec, plan
-            except RuntimeError as e:
-                last = e
-                log(f"{name}{' with GPU decode' if hw else ''} failed ({e}); trying the next way")
+                    cmd += ["-filter_complex", "[0:a]asetpts=PTS-STARTPTS" + (f",atempo={min(sp, 100):g},volume=0" if sp > 1.0 else "") + "[ao]"]
+                cmd += ["-map", "[vo]"] + (["-map", "[ao]"] if audio else []) + enc + tags + (["-c:a", "pcm_s24le"] if audio else []) + [part]
+                if chosen is None or hw != chosen[3]:
+                    log(f"encoding with {name}" + (" (GPU decode)" if hw else ""))
+                log(f"piece {k + 1} of {len(pieces)}: {p['start']:.2f}-{p['end']:.2f} s at {sp:g}× -> {length:.2f} s")
                 try:
-                    os.remove(dst)
-                except OSError:
-                    pass
-    raise RuntimeError(f"could not encode the video: {last}")
+                    _progress_run(cmd, length, prog, log)
+                    chosen = (name, codec, enc, hw)
+                    break
+                except RuntimeError as e:
+                    last = e
+                    log(f"{name}{' with GPU decode' if hw else ''} failed ({e}); trying the next way")
+                    try:
+                        os.remove(part)
+                    except OSError:
+                        pass
+            else:
+                raise RuntimeError(f"could not encode the video: {last}")
+            parts.append(part)
+            done += length
+        name, codec, enc, hw = chosen
+        # each entry carries its exact video length so the next piece starts where the video ends,
+        # not where the demuxer guesses the file ends
+        lst = os.path.join(tmpdir, "pieces.txt")
+        with open(lst, "w", encoding="utf-8") as fh:
+            for part, p in zip(parts, pieces):
+                fh.write("file '" + part.replace("\\", "/").replace("'", "'\''") + "'\n")
+                ln = video_length(part) or (p["end"] - p["start"]) / p["speed"]
+                fh.write(f"duration {ln:.6f}\n")
+        cmd = [ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst, "-map", "0:v", "-c:v", "copy"] + \
+              (["-tag:v", "hvc1"] if codec == "hevc" else []) + \
+              (["-map", "0:a", "-c:a", "aac", "-b:a", "320k"] if audio else []) + ["-movflags", "+faststart", dst]
+        log(f"join {len(parts)} encoded pieces -> {os.path.basename(dst)} (stream copy)")
+        _progress_run(cmd, total, lambda pct: progress(96.0 + pct * 0.04), log)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    return name, codec, plan
 
 
 # ----------------------------------------------------------------------------- verification

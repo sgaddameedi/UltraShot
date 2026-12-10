@@ -10,8 +10,8 @@ All notable changes to UltraShot are documented here. The format follows
 - Speed through the parts between segments. With joined segments from one recording, *Between
   the segments* offers *Speed through* at 4, 8, 16 or 32 times, so the segments play at normal
   speed and everything between them hurries past instead of being cut out; chips between the
-  segments show each gap and how long it will take, and the whole run is encoded once on the GPU
-  with the HDR metadata carried across, the sound muted through the fast parts, and the result
+  segments show each gap and how long it will take, and the run is encoded piece by piece on the
+  GPU with the HDR metadata carried across, the sound muted through the fast parts, and the result
   checked and reported like every other export. It combines with a frame choice in the same
   encode.
 
