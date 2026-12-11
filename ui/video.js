@@ -483,7 +483,7 @@ window.VideoUI = (() => {
     [...$("#vSpeed").children].forEach((b) => b.classList.toggle("on", Number(b.dataset.v) === V.speed));
     const total = gaps.reduce((a, b) => a + b, 0);
     $("#vGapsNote").textContent = !show ? "" : V.gaps === "speed"
-      ? `The ${n} segments play at normal speed and the ${gaps.length === 1 ? "part" : gaps.length + " parts"} between them at ${V.speed}×, so ${hms(total)} of recording passes in ${hms(total / V.speed)}. The picture is encoded on the GPU with the HDR kept, and the sound is muted through the fast parts.`
+      ? `The ${n} segments play at normal speed and the ${gaps.length === 1 ? "part" : gaps.length + " parts"} between them at ${V.speed}×, so ${hms(total)} of recording passes in ${hms(total / V.speed)}. The picture is encoded on the GPU with the HDR kept, and the sound hurries along with it.`
       : `Only the segments are kept; ${hms(total)} between them is left out. Choose Speed through to keep it at a run.`;
   }
   function updateExportBtn() {

@@ -137,8 +137,9 @@ generation, and the result is read back and checked. The progress bar walks thro
 and the log names each one. An hour-long recording with dozens of segments takes a while, since
 every frame between the first in point and the last out point has to be decoded, but the bar
 keeps moving.
-The sound keeps its speed through the segments and is muted through the fast parts, where it
-would only be noise. The report names the speed, the encoder and the size.
+The sound keeps its speed through the segments and hurries along with the picture through the
+fast parts, at the same pitch, so a voice becomes a rapid murmur rather than a squeak. The report
+names the speed, the encoder and the size.
 
 ## FFmpeg
 
