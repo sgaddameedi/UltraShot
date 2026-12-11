@@ -49,7 +49,7 @@ SLIDES = [  # file, headline, subline
     ("06-details", "Every tag, read back from the file.", "Gain map metadata, peak brightness, chroma, colour profile and signalling, so you know what you are posting."),
     ("07-highlights", "See where the HDR lives.", "The highlights map marks every pixel above SDR white, and every one above 600 nits."),
     ("08-settings", "Set it once. It watches your folder.", "Converts new captures as you play, runs from the tray, starts with Windows."),
-    ("09-video", "Cut HDR recordings. Lose nothing.", "Trim and join NVIDIA App, OBS and Game Bar recordings without re-encoding a frame, then frame them 9:16 for Shorts and Reels with the HDR carried across."),
+    ("09-video", "Cut HDR recordings. Lose nothing.", "Trim and join NVIDIA App, OBS and Game Bar recordings without re-encoding a frame, speed through the parts between your segments, and frame them 9:16 for Shorts and Reels with the HDR carried across."),
 ]
 VIDEO = os.environ.get("SHOT_VIDEO", "")   # an HDR recording for the video slide; the slide is skipped when unset
 

@@ -57,8 +57,9 @@ def grab_window(title, path):
 
 
 def video_scene(app, api, js, shot, video, width_px):
-    """The video editor on a real recording: a selection, one segment, the 9:16 frame with its
-    window on the player, and a finished reframed export with its report. Skipped without a file."""
+    """The video editor on a real recording: two segments joined with the part between them sped
+    through, the 9:16 frame with its window on the player, and a finished export with its report.
+    Skipped without a file."""
     if not video or not os.path.exists(video):
         print("no recording given (SHOT_VIDEO), skipping the video editor screenshot")
         return
@@ -72,17 +73,21 @@ def video_scene(app, api, js, shot, video, width_px):
         time.sleep(0.3)
     time.sleep(4.0)
     info = app.video.videos[ids[0]]["info"]
-    a = min(12.0, info["duration"] * 0.4)
-    js(f"vPlayer.currentTime = {a:.3f}; document.querySelector('#vSetIn').click()"); time.sleep(1.5)
-    js(f"vPlayer.currentTime = {a + 4.0:.3f}; document.querySelector('#vSetOut').click()"); time.sleep(0.6)
-    js("document.querySelector('#vAddSeg').click()"); time.sleep(0.5)
+    d = info["duration"]
+    a, seg, gap = min(12.0, d * 0.1), min(2.5, d * 0.22), min(4.0, d * 0.35)
+    for start in (a, a + seg + gap):
+        js(f"vPlayer.currentTime = {start:.3f}; document.querySelector('#vSetIn').click()"); time.sleep(1.5)
+        js(f"vPlayer.currentTime = {start + seg:.3f}; document.querySelector('#vSetOut').click()"); time.sleep(0.6)
+        js("document.querySelector('#vAddSeg').click()"); time.sleep(0.5)
+    js("if (!document.querySelector('#vJoin').classList.contains('on')) document.querySelector('#vJoin').click()"); time.sleep(0.4)
+    js("document.querySelector('#vGaps button[data-v=\"speed\"]').click()"); time.sleep(0.4)
     js("document.querySelector('#vFrame button[data-v=\"9:16\"]').click()"); time.sleep(0.8)
     js("""(()=>{ const w=document.querySelector('#vCropWin'); const r=w.getBoundingClientRect(); const cx=r.left+r.width/2, cy=r.top+r.height/2;
       const ev=(type,x,y)=>w.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,pointerId:1,isPrimary:true}));
       ev('pointerdown',cx,cy); ev('pointermove',cx-%d,cy); ev('pointerup',cx-%d,cy); })()""" % (width_px, width_px)); time.sleep(0.5)
     out_dir = _tf.mkdtemp(prefix="ultrashot-shots-video-")
     orig = api.video_export
-    api.video_export = lambda segments, join=False, out_dir_=None, name="", frame=None: orig(segments, join, out_dir, name, frame)
+    api.video_export = lambda segments, join=False, out_dir_=None, name="", frame=None, gaps=None: orig(segments, join, out_dir, name, frame, gaps)
     js("document.querySelector('#vExport').click()")
     t = time.time()
     while time.time() - t < 600 and (not app.video.job or app.video.job.get("running")):

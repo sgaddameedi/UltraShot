@@ -302,7 +302,7 @@ export is encoded again on the GPU at near-lossless quality with every HDR tag c
 the panel says so. The editor is built on FFmpeg, which it can fetch itself when none is installed. [docs/video.md](docs/video.md) explains how a keyframe cut works and
 describes the editor.
 
-<p align="center"><a href="https://raw.githubusercontent.com/sgaddameedi/UltraShot/main/docs/screenshots/video-editor.png"><img src="docs/screenshots/video-editor.png" width="90%" alt="The video editor with a segment marked on the timeline, the 9:16 frame drawn on the player and a finished export with its report"></a></p>
+<p align="center"><a href="https://raw.githubusercontent.com/sgaddameedi/UltraShot/main/docs/screenshots/video-editor.png"><img src="docs/screenshots/video-editor.png" width="90%" alt="The video editor with two segments marked on the timeline, the part between them set to speed through, the 9:16 frame drawn on the player and a finished export with its report"></a></p>
 
 ## Supported HDR screenshot formats
 

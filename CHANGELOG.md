@@ -4,7 +4,7 @@ All notable changes to UltraShot are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-11
 
 ### Added
 - Speed through the parts between segments. With joined segments from one recording, *Between
@@ -14,6 +14,12 @@ All notable changes to UltraShot are documented here. The format follows
   GPU with the HDR metadata carried across, the sound hurrying along with the picture, and the result
   checked and reported like every other export. It combines with a frame choice in the same
   encode.
+
+### Changed
+- Encoded exports, reframes and speed-throughs alike, run two and a half times faster. The GPU
+  encoder's preset was measured against the source on a 4K60 PQ recording and the faster one lands
+  on the same PSNR and SSIM at the same size, so a half-hour export now takes about twelve minutes,
+  and a sped-up part no longer copies the frames it drops off the GPU first.
 
 ## [1.3.0] - 2026-11-17
 

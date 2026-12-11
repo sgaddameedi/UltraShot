@@ -43,7 +43,7 @@ UltraShot converts those captures into Ultra HDR JPEGs. An Ultra HDR file is a n
 
 The HDR data is never altered. UltraShot reads the capture at its full precision, measures its real peak brightness and writes gain-map metadata that matches it exactly, so phones apply the complete HDR layer rather than a fraction of it. You control the SDR side with a live preview: exposure and a highlight knee shape how the picture looks on ordinary screens, a highlights map shows where the HDR lives, and an Instagram-sized copy with a chosen crop is produced alongside the full-resolution file so nothing has to change at upload time.
 
-The Video tab does the same for HDR recordings. Clips from the NVIDIA App, OBS, the Windows Game Bar, a capture card or a phone are trimmed, split and joined without re-encoding a frame: cuts land on keyframes, the packets are copied as recorded, and every export is read back and compared with its source so the codec, the 10-bit samples, the colour tags, the mastering display and content light metadata and the audio are known to have survived. Recordings stream straight from disk, so a fifty-gigabyte file opens at once. A frame choice reframes a piece for Shorts, Reels and feed posts, 9:16, 4:5, 1:1 or 16:9, with the window dragged on the player; that one export is encoded again on the GPU at near-lossless quality with the HDR carried across, and the editor says so plainly.
+The Video tab does the same for HDR recordings. Clips from the NVIDIA App, OBS, the Windows Game Bar, a capture card or a phone are trimmed, split and joined without re-encoding a frame: cuts land on keyframes, the packets are copied as recorded, and every export is read back and compared with its source so the codec, the 10-bit samples, the colour tags, the mastering display and content light metadata and the audio are known to have survived. Recordings stream straight from disk, so a fifty-gigabyte file opens at once. A frame choice reframes a piece for Shorts, Reels and feed posts, 9:16, 4:5, 1:1 or 16:9, with the window dragged on the player; that one export is encoded again on the GPU at near-lossless quality with the HDR carried across, and the editor says so plainly. Joined segments can keep what lies between them at 4 to 32 times speed, so a long session becomes one continuous run in which the moments you marked play at normal speed and everything else hurries past, picture and sound together.
 
 A watch folder converts new captures automatically as you play, the app lives in the system tray and can start with Windows, and the built-in viewer shows the finished files in HDR on an HDR display. Compare lets you wipe between the SDR base and the HDR rendering, or between the original capture and the finished file at actual pixels, with measured error figures, so you can see for yourself that nothing was lost. A details panel reads the finished JPEG back from disk and lists everything it contains, from chroma subsampling and the colour profile to the gain-map metadata and the peak brightness a phone will reconstruct.
 
@@ -53,7 +53,7 @@ Supported input: JPEG XL (.jxl) from ReShade, including scRGB float and PQ 16-bi
 
 ### What's new in this version
 
-UltraShot 1.3 adds a Video tab for HDR recordings. Clips from the NVIDIA App, OBS, the Game Bar, a capture card or a phone are trimmed, split and joined without re-encoding a frame, with every export read back and checked against its source, and a frame choice reframes a piece for Shorts, Reels and feed posts with the HDR carried across. Everything is done with the mouse: drag the handles or slide the selection, right-click the timeline, split, undo, play the result in place. FFmpeg is fetched by the app when none is installed. Version 1.2.1 kept the colours beyond BT.709 in captures made through OBS or a capture card from an HDR10 source.
+UltraShot 1.4 speeds through the parts between your segments. Mark the moments of a recording that matter, choose Speed through between them at 4, 8, 16 or 32 times, and the export is one continuous run in which your segments play at normal speed and everything else hurries past, with the sound kept at its own pitch and the HDR carried across; chips between the segments show each gap and how long it will take, and the progress bar walks through the pieces. Encoded exports, reframes included, are two and a half times faster than in 1.3 at the same measured quality. Version 1.3 added the Video tab itself: lossless trims, splits and joins of HDR recordings, every export read back and checked, and a frame choice for Shorts, Reels and feed posts.
 
 ### Product features
 
@@ -70,6 +70,7 @@ One per line, each under 200 characters:
 - File details panel reads the finished JPEG back and lists every tag and the gain-map metadata
 - Trims, splits and joins HDR recordings on keyframes without re-encoding, every export verified against its source
 - Reframes a piece 9:16, 4:5, 1:1 or 16:9 for Shorts, Reels and feeds, encoded on the GPU with the HDR carried across
+- Speeds through the parts between segments at 4 to 32×, so a long session becomes one run with the marked moments at normal speed
 - Runs from the system tray and can start with Windows
 - Works entirely offline, collects no data, needs no account
 - Free and open source under the MIT licence
@@ -90,7 +91,7 @@ the headline is in the picture, or carry the short line given here:
 6. `06-details.png`: Every tag in the finished JPEG, read back from the file
 7. `07-highlights.png`: The highlights map shows where the HDR lives
 8. `08-settings.png`: Watch folder, tray, start with Windows and the output settings
-9. `09-video.png`: Cut and join HDR recordings losslessly, and frame them for Shorts and Reels
+9. `09-video.png`: Cut and join HDR recordings losslessly, speed through the parts between, and frame them for Shorts and Reels
 
 The video slide needs a real recording: set `SHOT_VIDEO` to an HDR recording before running
 `tools/store_slides.py`, otherwise that slide is skipped.
